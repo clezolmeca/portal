@@ -7,14 +7,15 @@
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc, onSnapshot }
+import { getFirestore, doc, getDoc, updateDoc, arrayUnion, onSnapshot }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 const cfg={apiKey:"AIzaSyDvIW6y_hDrnLYxoYMlBSzmL5jtDblRIEM",authDomain:"cle-zolmeca.firebaseapp.com",projectId:"cle-zolmeca",storageBucket:"cle-zolmeca.firebasestorage.app",messagingSenderId:"632173812651",appId:"1:632173812651:web:ad03f7b067c68376c510ee"};
 const app=initializeApp(cfg);
 const _db=getFirestore(app);
 const REF=doc(_db,'clerecords','main');
 window._get=()=>getDoc(REF);
-window._set=(d)=>setDoc(REF,d,{merge:true});
+// Añade solo la inscripción nueva (atómico); ya no reescribe toda la base
+window._addEnroll=(item)=>updateDoc(REF,{'db.formation_enrollments':arrayUnion(item),updatedAt:Date.now()});
 window._listen=(cb)=>onSnapshot(REF,s=>{if(s.exists())cb(s.data());});
 window.dispatchEvent(new Event('fb-ready'));
 </script>
@@ -512,15 +513,17 @@ async function doEnroll(){
   if(enrolls.find(e=>e.studentId===student.id&&e.groupId===enrollGid)){err(errEl,'Ya estás inscrito en este grupo.');btn.disabled=false;btn.textContent='Confirmar';return;}
   if(g.capacity>0&&enrolls.filter(e=>e.groupId===enrollGid).length>=g.capacity){err(errEl,'El cupo de este grupo ya está lleno.');btn.disabled=false;btn.textContent='Confirmar';return;}
   if(!pdb.formation_enrollments) pdb.formation_enrollments=[];
-  pdb.formation_enrollments.push({studentId:student.id,groupId:enrollGid,paid:false,payDate:null,notes:'',enrolledAt:Date.now(),enrolledViaPortal:true});
+  const newEnroll={studentId:student.id,groupId:enrollGid,notes:'',enrolledAt:Date.now(),enrolledViaPortal:true};
+  pdb.formation_enrollments.push(newEnroll);
   try{
-    await window._set({db:pdb,updatedAt:Date.now()});
+    await window._addEnroll(newEnroll);
     document.getElementById('m-ok').innerHTML='✓ ¡Inscripción exitosa!<br><small style="font-weight:600;font-size:12px">Recuerda realizar el pago con tu referencia bancaria para confirmar tu lugar.</small>';
     document.getElementById('m-ok').style.display='block';
     document.getElementById('m-form').style.display='none';
     render();
     setTimeout(closeModal,6000);
   }catch(e){
+    pdb.formation_enrollments=pdb.formation_enrollments.filter(x=>x!==newEnroll);
     btn.disabled=false; btn.textContent='Confirmar inscripción';
     err(errEl,'Error al guardar. Intenta de nuevo.');
   }
